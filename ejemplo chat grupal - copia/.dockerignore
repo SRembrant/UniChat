@@ -1,0 +1,18 @@
+# Contexto de construccion = raiz del proyecto (para servidorchat y workertelegram).
+# Solo deben llegar a Docker los pom.xml y src/ de cada proyecto.
+**/target/
+**/.mvn/
+**/mvnw
+**/mvnw.cmd
+**/HELP.md
+**/*.iml
+.git/
+.github/
+.vscode/
+.idea/
+vista/
+
+# Secretos y configuracion local: nunca dentro de una imagen
+.env
+.env.example
+docker-compose.yml

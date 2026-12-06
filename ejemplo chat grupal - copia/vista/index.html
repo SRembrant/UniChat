@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Chat WebSocket</title>
+  <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+  <script src="funciones.js" defer></script>
+  <style>
+    #escribiendo { min-height: 1.2em; color: #777; font-style: italic; }
+  </style>
+</head>
+<body>
+  <h2>Chat WebSocket</h2>
+
+  <label for="nickname">Nickname:</label>
+  <input type="text" id="nickname" maxlength="20" size="15" placeholder="tu nickname">
+
+  <label for="servidor">Contenedor:</label>
+  <input type="text" id="servidor" list="contenedores" value="http://localhost:5000" size="28"
+         placeholder="http://localhost:5000">
+  <datalist id="contenedores">
+    <option value="http://localhost:5000">chat-servidor-1</option>
+    <option value="http://localhost:5001">chat-servidor-2</option>
+  </datalist>
+  <button id="btnConectar" onclick="conectar()">Conectar</button>
+  <button id="btnDesconectar" onclick="desconectar()" disabled>Desconectar</button>
+  <p id="estado">Desconectado</p>
+
+  <input type="text" id="message" placeholder="Escribe un mensaje" disabled>
+  <button id="btnEnviar" onclick="enviarMensajeServidor()" disabled>Enviar</button>
+  <!-- Indicador efimero: "xyz está escribiendo..." -->
+  <div id="escribiendo"></div>
+
+  <div id="chat">
+    <h3>Mensajes:</h3>
+    <div id="mensajes">
+      <!-- Los mensajes se mostrarán aquí -->
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,99 @@
+# Topología completa: HAProxy -> gateways -> servicios descubiertos en Consul.
+name: chat-grupal
+services:
+  consul:
+    image: hashicorp/consul:1.20
+    command: agent -dev -client=0.0.0.0 -ui
+    ports: ["8500:8500"]
+    healthcheck: {test: ["CMD", "consul", "members"], interval: 5s, timeout: 3s, retries: 20}
+  postgres:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres}
+    volumes: ["pgdata:/var/lib/postgresql/data", "./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 5s, timeout: 3s, retries: 20}
+  redis:
+    image: redis:7
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20}
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: "${RABBITMQ_USER:-chat}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASS:-chat123}"
+    volumes: ["rabbitdata:/var/lib/rabbitmq", "./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro", "./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro"]
+    healthcheck: {test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"], interval: 5s, timeout: 5s, retries: 20}
+  gateway-1: &gateway
+    build: {context: ., dockerfile: Dockerfile}
+    hostname: gateway-1
+    command: ["gateway"]
+    environment: {PORT: "8080", CONSUL_ADDR: "http://consul:8500"}
+    healthcheck: {test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"], interval: 5s, timeout: 2s, retries: 12}
+    depends_on: {consul: {condition: service_healthy}}
+  gateway-2:
+    <<: *gateway
+    hostname: gateway-2
+  ms-usuarios-1: &usuarios
+    build: {context: ., dockerfile: Dockerfile}
+    hostname: ms-usuarios-1
+    command: ["ms-usuarios"]
+    environment: {PORT: "8081", DATABASE_URL: "postgres://postgres:postgres@postgres:5432/usuarios?sslmode=disable", CONSUL_ADDR: "http://consul:8500"}
+    healthcheck: {test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health"], interval: 5s, timeout: 2s, retries: 12}
+    depends_on: {postgres: {condition: service_healthy}, consul: {condition: service_healthy}}
+  ms-usuarios-2:
+    <<: *usuarios
+    hostname: ms-usuarios-2
+  ms-salas: &salas
+    build: {context: ., dockerfile: Dockerfile}
+    hostname: ms-salas-1
+    command: ["ms-salas"]
+    environment: {PORT: "8082", DATABASE_URL: "postgres://postgres:postgres@postgres:5432/salas?sslmode=disable", CONSUL_ADDR: "http://consul:8500"}
+    healthcheck: {test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8082/health"], interval: 5s, timeout: 2s, retries: 12}
+    depends_on: {postgres: {condition: service_healthy}, consul: {condition: service_healthy}}
+  ms-salas-2:
+    <<: *salas
+    hostname: ms-salas-2
+  ms-historial: &historial
+    build: {context: ., dockerfile: Dockerfile}
+    hostname: ms-historial-1
+    command: ["ms-historial"]
+    environment: {PORT: "8083", DATABASE_URL: "postgres://postgres:postgres@postgres:5432/historial?sslmode=disable", AMQP_URL: "amqp://${RABBITMQ_USER:-chat}:${RABBITMQ_PASS:-chat123}@rabbitmq:5672/", CONSUL_ADDR: "http://consul:8500"}
+    healthcheck: {test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8083/health"], interval: 5s, timeout: 2s, retries: 12}
+    depends_on: {postgres: {condition: service_healthy}, rabbitmq: {condition: service_healthy}, consul: {condition: service_healthy}}
+  ms-historial-2:
+    <<: *historial
+    hostname: ms-historial-2
+  chat-server-1: &chat
+    build: {context: ., dockerfile: servidorchat/Dockerfile}
+    hostname: chat-server-1
+    environment: &chat-env
+      PORT: 5000
+      REDIS_HOST: redis
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-chat}
+      RABBITMQ_PASS: ${RABBITMQ_PASS:-chat123}
+      CONSUL_ADDR: http://consul:8500
+      CHAT_SERVICE: servidor-chat
+    depends_on: {redis: {condition: service_healthy}, rabbitmq: {condition: service_healthy}, consul: {condition: service_healthy}}
+  chat-server-2:
+    <<: *chat
+    hostname: chat-server-2
+    environment:
+      <<: *chat-env
+      INSTANCIA: chat-server-2
+  chat-server-3:
+    <<: *chat
+    hostname: chat-server-3
+    environment:
+      <<: *chat-env
+      INSTANCIA: chat-server-3
+  haproxy:
+    image: haproxy:2.9-alpine
+    ports: ["8080:8080", "8404:8404"]
+    volumes: ["./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    depends_on: [gateway-1, gateway-2]
+  vista:
+    image: nginx:alpine
+    ports: ["8088:80"]
+    volumes: ["./vista:/usr/share/nginx/html:ro"]
+volumes:
+  pgdata:
+  rabbitdata:
